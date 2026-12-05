@@ -1,0 +1,37 @@
+# Data, trained models and generated outputs stay out of the repository
+data/
+artifacts/
+reports/
+catboost_info/
+*.csv
+*.parquet
+*.joblib
+*.pkl
+*.geojson
+*.tif
+*.tiff
+*.zip
+
+# Secrets and local settings
+.env
+.env.*
+*.key
+*.pem
+secrets/
+.claude/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

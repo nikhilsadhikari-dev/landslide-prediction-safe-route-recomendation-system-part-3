@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Landslide Safe Route</title>
+<meta name="description" content="Compare every road route between two places by landslide risk and travel time.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&family=Lora:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233f7d70'/%3E%3Cpath d='M5 24 L13 11 L17 17 L20 13 L27 24 Z' fill='white'/%3E%3C/svg%3E">
+<style>
+  :root {
+    /* warm, calm palette: paper + sage, soft earthy risk colours */
+    --bg:#f4eee5; --panel:#fffcf7; --text:#2f2a24; --muted:#857a6c; --line:#e8dfd2; --soft:#f6f0e7; --soft2:#ece3d6;
+    --accent:#3f7d70; --accent-2:#346a5f; --accent-ink:#fffdf8; --warm:#c4774a;
+    --safe:#6ea67f; --mod:#e2b45c; --high:#da8957; --vhigh:#c05d50;
+    --shadow-sm:0 1px 2px rgba(60,45,30,.06);
+    --shadow:0 1px 2px rgba(60,45,30,.05), 0 10px 28px rgba(60,45,30,.09);
+    --r:14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1a1815; --panel:#221f1b; --text:#efe8dd; --muted:#a69a8b; --line:#36302a; --soft:#2a2621; --soft2:#332e28;
+            --accent:#7db5a6; --accent-2:#6aa394; --accent-ink:#1a1815; --warm:#de9a6e; }
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; font:15px/1.55 "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text);
+         display:flex; -webkit-font-smoothing:antialiased; }
+  a { color:var(--accent); font-weight:600; text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  button { font:inherit; }
+
+  /* ------------------------------------------------ sidebar */
+  aside { width:420px; flex-shrink:0; background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; height:100vh; z-index:2; }
+  .head { padding:18px 22px 14px; display:flex; gap:12px; align-items:center; }
+  .logo { width:40px; height:40px; border-radius:12px; background:linear-gradient(140deg, var(--accent), #8fb79a); display:grid; place-items:center; flex-shrink:0; }
+  .head h1 { margin:0; font-family:Lora, Georgia, serif; font-size:20px; font-weight:600; }
+  .head p { margin:0; color:var(--muted); font-size:12.5px; }
+  .badge { margin-left:auto; font-size:11.5px; padding:4px 9px; border-radius:99px; background:color-mix(in srgb, var(--accent) 12%, var(--panel)); color:var(--accent); white-space:nowrap; font-weight:600; cursor:help; }
+  .scroll { overflow:auto; padding:4px 22px 28px; flex:1; scrollbar-width:thin; }
+  .section { margin-bottom:18px; }
+  .section-t { font-size:13px; font-weight:700; color:var(--text); margin:0 0 9px; }
+
+  .places { position:relative; display:grid; gap:8px; padding:12px; background:var(--soft); border-radius:var(--r); }
+  .place { position:relative; display:flex; align-items:center; gap:10px; }
+  .dot { width:11px; height:11px; border-radius:50%; flex-shrink:0; }
+  .dot.a { background:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .dot.b { background:var(--warm); border-radius:3px; }
+  .rail { position:absolute; left:17px; top:35px; height:22px; border-left:2px dotted var(--muted); opacity:.45; }
+  .place input { flex:1; min-width:0; padding:11px 38px 11px 12px; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--text); font:inherit; font-size:14px; transition:border-color .15s, box-shadow .15s; }
+  .place input::placeholder { color:var(--muted); opacity:.8; }
+  .place input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .pick { position:absolute; right:6px; top:50%; transform:translateY(-50%); border:0; background:none; cursor:pointer; color:var(--muted); padding:6px; border-radius:8px; display:grid; place-items:center; }
+  .pick:hover, .pick.on { color:var(--accent); background:var(--soft2); }
+  .swap { position:absolute; right:-13px; top:50%; transform:translateY(-50%); width:28px; height:28px; border-radius:50%; border:1px solid var(--line); background:var(--panel); color:var(--muted); cursor:pointer; display:grid; place-items:center; box-shadow:var(--shadow-sm); }
+  .swap:hover { color:var(--accent); border-color:var(--accent); }
+  .pickhint { margin:7px 2px 0; font-size:12px; color:var(--muted); }
+  .suggest { position:absolute; z-index:1000; left:22px; right:0; top:100%; margin-top:4px; background:var(--panel); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); max-height:240px; overflow:auto; display:none; }
+  .suggest div { padding:9px 12px; cursor:pointer; font-size:13px; }
+  .suggest div:hover, .suggest div.active { background:var(--soft); }
+
+  .label { margin:14px 0 7px; font-size:12.5px; color:var(--muted); display:flex; justify-content:space-between; align-items:center; }
+  .label b { color:var(--text); font-weight:700; }
+  .seg { display:flex; background:var(--soft); border-radius:12px; padding:4px; gap:4px; }
+  .seg button { flex:1; border:0; background:none; padding:8px 0; border-radius:9px; cursor:pointer; color:var(--muted); font-size:13px; transition:background .15s, color .15s; display:flex; gap:6px; justify-content:center; align-items:center; }
+  .seg button:hover { color:var(--text); }
+  .seg button.on { background:var(--panel); color:var(--text); box-shadow:var(--shadow-sm); font-weight:700; }
+  .hint { margin:7px 2px 0; color:var(--muted); font-size:12.5px; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .txt, select { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--text); font:inherit; font-size:13px; }
+  details { margin-top:16px; padding:10px 12px; border-radius:12px; background:var(--soft); }
+  summary { cursor:pointer; color:var(--muted); font-size:12.5px; font-weight:600; }
+  details[open] summary { margin-bottom:4px; }
+  .go { margin-top:18px; width:100%; padding:14px; border:0; border-radius:13px; background:var(--accent); color:var(--accent-ink);
+        font-weight:700; font-size:15px; cursor:pointer; box-shadow:0 8px 20px color-mix(in srgb, var(--accent) 25%, transparent); transition:transform .1s, background .15s; }
+  .go:hover { background:var(--accent-2); transform:translateY(-1px); }
+  .go:disabled { opacity:.8; cursor:progress; transform:none; }
+
+  /* ------------------------------------------------ empty state + loading */
+  .how { margin-top:20px; display:grid; gap:12px; }
+  .how div { display:flex; gap:11px; align-items:flex-start; font-size:13px; color:var(--muted); }
+  .how i { font-style:normal; width:24px; height:24px; border-radius:50%; border:1.5px solid var(--accent); color:var(--accent); display:grid; place-items:center; flex-shrink:0; font-size:12.5px; font-weight:600; }
+  .demos { margin-top:16px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .demos span { font-size:12px; color:var(--muted); }
+  .chip { border:1px solid var(--line); background:var(--panel); color:var(--text); border-radius:99px; padding:6px 12px; font-size:12.5px; cursor:pointer; }
+  .chip:hover { border-color:var(--accent); color:var(--accent); }
+  .steps { margin-top:18px; padding:14px; border-radius:var(--r); background:var(--soft); display:grid; gap:9px; }
+  .steps div { display:flex; gap:10px; align-items:center; font-size:13px; color:var(--muted); }
+  .steps div.done { color:var(--text); }
+  .steps div.now { color:var(--text); font-weight:700; }
+  .steps span { width:16px; height:16px; border-radius:50%; border:2px solid var(--soft2); flex-shrink:0; }
+  .steps div.done span { background:var(--accent); border-color:var(--accent); }
+  .steps div.now span { border-color:var(--accent); border-top-color:transparent; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  /* ------------------------------------------------ results */
+  .banner { margin-top:18px; padding:15px 16px; border-radius:var(--r); background:color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+  .banner.fast { background:color-mix(in srgb, var(--warm) 11%, var(--panel)); }
+  .banner b { display:block; font-family:Lora, Georgia, serif; font-size:17px; font-weight:600; margin-bottom:4px; }
+  .banner .meta { margin-top:9px; color:var(--muted); font-size:12px; }
+  .howto { margin:10px 2px 0; font-size:12px; color:var(--muted); }
+  .howto .sw { display:inline-block; width:22px; height:6px; border-radius:3px; vertical-align:middle; margin:0 2px; background:linear-gradient(90deg, var(--safe), var(--mod), var(--vhigh)); }
+  .warn { margin-top:10px; padding:11px 13px; border-radius:12px; font-size:12.5px; background:color-mix(in srgb, var(--mod) 16%, var(--panel)); }
+  .err { margin-top:16px; padding:11px 13px; border-radius:12px; background:color-mix(in srgb, var(--vhigh) 12%, var(--panel)); }
+  .cards { margin-top:14px; display:grid; gap:10px; }
+  .card { border:1px solid var(--line); border-radius:var(--r); padding:13px 14px; cursor:pointer; background:var(--panel); transition:border-color .15s, box-shadow .15s; animation:rise .25s ease both; }
+  .card:hover { box-shadow:var(--shadow); }
+  .card.sel { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent), var(--shadow); }
+  .card.out { opacity:.62; }
+  @keyframes rise { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
+  .ct { display:flex; align-items:center; gap:11px; }
+  .letter { width:34px; height:34px; border-radius:10px; flex-shrink:0; display:grid; place-items:center; font-weight:700; font-size:14px; color:#fff; background:var(--c); }
+  .ct .main { font-weight:600; font-size:16px; }
+  .ct .main small { font-weight:500; color:var(--muted); font-size:12.5px; }
+  .ct .sub { color:var(--muted); font-size:12.5px; }
+  .verdict { margin-left:auto; font-size:12px; font-weight:700; padding:4px 10px; border-radius:99px; white-space:nowrap; }
+  .v-safe { background:color-mix(in srgb, var(--safe) 18%, var(--panel)); color:color-mix(in srgb, var(--safe) 75%, var(--text)); }
+  .v-fair { background:color-mix(in srgb, var(--mod) 22%, var(--panel)); color:color-mix(in srgb, var(--mod) 55%, var(--text)); }
+  .v-care { background:color-mix(in srgb, var(--high) 20%, var(--panel)); color:color-mix(in srgb, var(--high) 70%, var(--text)); }
+  .v-risk { background:color-mix(in srgb, var(--vhigh) 18%, var(--panel)); color:color-mix(in srgb, var(--vhigh) 80%, var(--text)); }
+  .tags { margin-top:9px; display:flex; gap:5px; flex-wrap:wrap; }
+  .tag { font-size:11.5px; padding:2px 9px; border-radius:99px; background:var(--soft); color:var(--muted); white-space:nowrap; font-weight:600; }
+  .tag.rec { background:var(--accent); color:var(--accent-ink); }
+  .tag.fast { background:color-mix(in srgb, var(--warm) 15%, var(--panel)); color:var(--warm); }
+  .strip { margin-top:11px; height:8px; border-radius:4px; display:flex; overflow:hidden; }
+  .strip i { flex:1; }
+  .ends { display:flex; justify-content:space-between; font-size:10.5px; color:var(--muted); margin-top:3px; }
+  .facts { list-style:none; margin:9px 0 0; padding:0; display:grid; gap:3px; font-size:12.8px; color:var(--muted); }
+  .facts b { color:var(--text); }
+  .alert { margin-top:9px; font-size:13px; padding:7px 10px; border-radius:8px; border-left:3px solid var(--mod); background:color-mix(in srgb, var(--mod) 12%, var(--panel)); }
+  .alert.warning { border-left-color:var(--vhigh); background:color-mix(in srgb, var(--vhigh) 12%, var(--panel)); }
+  .muted { color:var(--muted); font-size:12px; }
+  .disclaimer { margin-top:16px; font-size:11.5px; color:var(--muted); line-height:1.55; }
+
+  /* ------------------------------------------------ map side */
+  main { flex:1; position:relative; height:100vh; display:flex; flex-direction:column; }
+  #map { flex:1; }
+  .profile { position:absolute; z-index:500; left:14px; right:60px; bottom:24px; background:color-mix(in srgb, var(--panel) 94%, transparent); backdrop-filter:blur(6px); border-radius:var(--r); box-shadow:var(--shadow); padding:11px 14px 8px; display:none; }
+  .profile .ph { display:flex; align-items:center; gap:10px; font-size:12.5px; }
+  .profile .ph b { font-size:13px; }
+  .profile .ph .sp { margin-left:auto; display:flex; gap:6px; }
+  .btn-s { display:inline-flex; align-items:center; gap:5px; border:1px solid var(--line); background:var(--panel); color:var(--text); border-radius:9px; padding:5px 10px; font-size:12px; cursor:pointer; font-weight:600; }
+  .btn-s:hover { border-color:var(--accent); color:var(--accent); }
+  .profile svg { width:100%; height:104px; display:block; margin-top:6px; }
+  .tip { position:absolute; pointer-events:none; background:var(--text); color:var(--panel); font-size:11.5px; padding:4px 8px; border-radius:7px; white-space:nowrap; transform:translate(-50%, -125%); display:none; }
+  .leaflet-container { font:inherit; background:var(--soft2); }
+  .leaflet-tile-pane { filter:saturate(.55) sepia(.16) brightness(1.02); }
+  .tiles-dark { filter:invert(1) hue-rotate(180deg) brightness(.8) contrast(.88) sepia(.15); }
+  .leaflet-bar a, .leaflet-control-layers { border-radius:10px !important; }
+  .leaflet-tooltip { font-weight:600; border-radius:8px; }
+  .pin { filter:drop-shadow(0 2px 2px rgba(0,0,0,.3)); }
+
+  @media (max-width: 860px) {
+    body { flex-direction:column-reverse; }
+    aside { width:100%; height:58vh; border-right:0; border-top:1px solid var(--line); }
+    main { height:42vh; }
+    .profile { display:none !important; }
+    .badge { display:none; }
+  }
+</style>
+</head>
+<body>
+<aside>
+  <div class="head">
+    <div class="logo" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M2 20 L9.5 7 L13.5 13.5 L16 10 L22 20 Z" fill="#fff"/><circle cx="17.5" cy="5.5" r="2" fill="#fff" opacity=".85"/></svg>
+    </div>
+    <div><h1>Safe Route</h1><p>Find the road with the least landslide risk</p></div>
+    <span class="badge" id="badge">Tested model</span>
+  </div>
+  <div class="scroll">
+    <div class="section">
+      <div class="places">
+        <div class="place"><span class="dot a"></span>
+          <input id="from" placeholder="Where are you starting?" autocomplete="off">
+          <button class="pick" data-for="from" title="Choose on the map" aria-label="Choose start on the map"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></svg></button>
+          <div class="suggest" id="from-s"></div>
+        </div>
+        <span class="rail"></span>
+        <div class="place"><span class="dot b"></span>
+          <input id="to" placeholder="Where are you going?" autocomplete="off">
+          <button class="pick" data-for="to" title="Choose on the map" aria-label="Choose destination on the map"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></svg></button>
+          <div class="suggest" id="to-s"></div>
+        </div>
+        <button class="swap" id="swap" title="Swap start and destination" aria-label="Swap start and destination"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></svg></button>
+      </div>
+      <p class="pickhint">Type a town or address, or use the target button to pick a spot on the map.</p>
+    </div>
+
+    <div class="section">
+      <p class="section-t">How are you travelling?</p>
+      <div class="seg" id="mode">
+        <button data-v="car" class="on">Car</button><button data-v="bike">Bike</button><button data-v="foot">Walk</button>
+      </div>
+      <div class="label"><span>What matters most?</span></div>
+      <div class="seg" id="priority">
+        <button data-v="safest">Safety</button><button data-v="balanced" class="on">Balance</button><button data-v="fastest">Speed</button>
+      </div>
+      <p class="hint" id="prioHint"></p>
+      <div id="extraWrap">
+        <div class="label"><span>I'm OK with a longer trip, up to</span><b id="xv">+30%</b></div>
+        <input type="range" id="extra" min="0" max="150" step="5" value="30">
+      </div>
+    </div>
+
+    <div class="section">
+      <p class="section-t">When?</p>
+      <input class="txt" type="date" id="when">
+      <div class="label"><span>Rain</span></div>
+      <div class="seg" id="rain">
+        <button data-v="forecast" class="on">Forecast</button><button data-v="light">Light</button><button data-v="heavy">Heavy</button><button data-v="storm">Storm</button>
+      </div>
+      <p class="hint" id="rainHint"></p>
+      <details>
+        <summary>More options</summary>
+        <div class="label"><span>Map data</span></div>
+        <select id="prov">
+          <option value="live">Live satellite &amp; weather data (recommended)</option>
+          <option value="reference">Offline survey data</option>
+        </select>
+        <div class="label"><span>Your own rain amounts (mm per day, travel day first, 7 values)</span></div>
+        <input class="txt" id="rainCustom" placeholder="e.g. 120, 60, 30, 10, 0, 0, 0">
+        <p class="muted" style="margin-top:10px;line-height:1.55">Live data is free and needs no account: terrain (Copernicus DEM), land cover (ESA WorldCover),
+          soil (SoilGrids) and rain (Open-Meteo, up to 15 days ahead). Offline data only works near surveyed sites.</p>
+      </details>
+    </div>
+
+    <button class="go" id="go">Find my route</button>
+    <div id="out">
+      <div class="how">
+        <div><i>1</i><span>Tell us where you start and where you're going.</span></div>
+        <div><i>2</i><span>We check every road between them, with terrain, soil and rain every 500 m.</span></div>
+        <div><i>3</i><span>You get the safest road that fits your time.</span></div>
+      </div>
+      <div class="demos"><span>Try:</span>
+        <button class="chip" data-demo="nf">Nova Friburgo to Petrópolis</button>
+        <button class="chip" data-demo="uk">Dehradun to Almora</button>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<main>
+  <div id="map"></div>
+  <div class="profile" id="profile">
+    <div class="ph"><b id="pTitle">Hills along the way</b><span class="muted" id="pSub"></span>
+      <div class="sp"><button class="btn-s" id="gpx" title="Save this route for a phone or GPS (GPX file)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Save route</button><button class="btn-s" id="pClose" title="Hide" aria-label="Hide"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
+    <div style="position:relative"><svg id="pSvg" preserveAspectRatio="none"></svg><div class="tip" id="pTip"></div></div>
+  </div>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+
+// ---------- map
+const map = L.map('map', { zoomControl: false }).setView([25, 30], 3);
+L.control.zoom({ position: 'bottomright' }).addTo(map);
+const ATTR = ' · routing OSRM · DEM Copernicus · landcover ESA WorldCover · weather Open-Meteo';
+const streets = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, className: dark ? 'tiles-dark' : '', attribution: '&copy; OpenStreetMap contributors' + ATTR }).addTo(map);
+const terrain = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+  maxZoom: 17, subdomains: 'abc', attribution: '&copy; OpenStreetMap contributors, SRTM · style &copy; OpenTopoMap (CC-BY-SA)' + ATTR });
+L.control.layers({ 'Streets': streets, 'Terrain': terrain }, null, { position: 'bottomright' }).addTo(map);
+const routeLayer = L.layerGroup().addTo(map), markLayer = L.layerGroup().addTo(map), hoverLayer = L.layerGroup().addTo(map);
+const LETTERS = 'ABCDEFGHIJ';
+function riskColor(p) {
+  const stops = [[0, css('--safe')], [0.35, css('--mod')], [0.55, css('--high')], [0.75, css('--vhigh')]];
+  let c = stops[0][1]; for (const [t, col] of stops) if (p >= t) c = col; return c;
+}
+const pinIcon = (color, glyph) => L.divIcon({ className: '', iconSize: [30, 40], iconAnchor: [15, 38],
+  html: `<svg class="pin" width="30" height="40" viewBox="0 0 30 40"><path d="M15 39s13-13.6 13-23.5C28 7.5 22.2 2 15 2S2 7.5 2 15.5C2 25.4 15 39 15 39z" fill="${color}" stroke="#fff" stroke-width="2"/><text x="15" y="20" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" font-family="Inter,sans-serif">${glyph}</text></svg>` });
+
+// ---------- state
+const RAIN = { forecast: null, light: [15, 10, 5, 0, 0, 0, 0], heavy: [70, 40, 20, 5, 0, 0, 0], storm: [160, 90, 40, 10, 0, 0, 0] };
+const state = { from: null, to: null, mode: 'car', rain: 'forecast', priority: 'balanced', picking: null, result: null, selected: null };
+const PRIO_HINT = {
+  safest: 'The safest road, even if it takes longer.',
+  balanced: 'The safest road that doesn\'t add too much time.',
+  fastest: 'The quickest road. We\'ll tell you if a safer one exists.',
+};
+
+// ---------- model badge
+fetch('/model/info').then(r => r.json()).then(m => {
+  const auc = m.final_metrics?.at_f1_threshold?.roc_auc;
+  if (auc) $('#badge').title = `Checked on regions it never saw during training: it ranks a landslide site above a safe one ${Math.round(auc * 100)}% of the time.`;
+}).catch(() => {});
+
+// ---------- segmented controls
+for (const id of ['mode', 'rain', 'priority']) {
+  document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+    document.querySelectorAll(`#${id} button`).forEach(x => x.classList.toggle('on', x === b));
+    state[id] = b.dataset.v;
+    if (id === 'priority') { syncPriority(); if (state.result) render(state.result); }
+    if (id === 'rain') syncRain();
+  });
+}
+function syncPriority() {
+  $('#extraWrap').style.display = state.priority === 'balanced' ? '' : 'none';
+  $('#prioHint').textContent = PRIO_HINT[state.priority];
+  if (!$('#go').disabled) $('#go').textContent = { safest: 'Find the safest route', balanced: 'Find my route', fastest: 'Find the quickest route' }[state.priority];
+}
+function syncRain() {
+  const live = $('#prov').value === 'live';
+  $('#rainHint').textContent = state.rain === 'forecast'
+    ? (live ? 'We use the real weather for the week up to your trip.'
+            : 'Forecast needs live data (see More options).')
+    : `Pretend there was ${state.rain} rain around your trip (${RAIN[state.rain][0]} mm on the day).`;
+}
+$('#prov').onchange = syncRain;
+$('#extra').oninput = e => { $('#xv').textContent = `+${e.target.value}%`; if (state.result) render(state.result); };
+const iso = d => d.toISOString().slice(0, 10);
+{ const t = new Date(), m = new Date(); m.setDate(t.getDate() + 15);
+  $('#when').value = iso(t); $('#when').min = '2001-01-01'; $('#when').max = iso(m); }
+
+// ---------- places, autocomplete, picking
+function setPlace(which, lat, lon, label) {
+  state[which] = { lat, lon };
+  $('#' + which).value = label;
+  drawMarkers();
+}
+function drawMarkers() {
+  markLayer.clearLayers();
+  if (state.from) L.marker([state.from.lat, state.from.lon], { icon: pinIcon(css('--accent'), 'A'), zIndexOffset: 1000 }).bindTooltip('Start').addTo(markLayer);
+  if (state.to) L.marker([state.to.lat, state.to.lon], { icon: pinIcon(css('--warm'), 'B'), zIndexOffset: 1000 }).bindTooltip('Destination').addTo(markLayer);
+}
+for (const which of ['from', 'to']) {
+  const input = $('#' + which), box = $('#' + which + '-s');
+  let timer, items = [], active = -1;
+  input.addEventListener('input', () => {
+    state[which] = null; clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 3 || /^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(q)) { box.style.display = 'none'; return; }
+    timer = setTimeout(async () => {
+      try {
+        const other = state[which === 'from' ? 'to' : 'from'];
+        const near = other ? `&near_lat=${other.lat}&near_lon=${other.lon}` : '';
+        const r = await fetch('/geocode?q=' + encodeURIComponent(q) + near);
+        items = r.ok ? await r.json() : [];
+      } catch { items = []; }
+      active = -1;
+      box.innerHTML = items.map((it, i) => `<div data-i="${i}">${it.name.replace(/</g, '&lt;')}</div>`).join('');
+      box.style.display = items.length ? 'block' : 'none';
+      box.querySelectorAll('div').forEach(d => d.onmousedown = () => choose(+d.dataset.i));
+    }, 450);
+  });
+  input.addEventListener('keydown', e => {
+    if (box.style.display !== 'block') { if (e.key === 'Enter') $('#go').click(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); active = (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      box.querySelectorAll('div').forEach((d, i) => d.classList.toggle('active', i === active));
+    } else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(active); }
+  });
+  input.addEventListener('blur', () => setTimeout(() => box.style.display = 'none', 150));
+  function choose(i) {
+    const it = items[i]; box.style.display = 'none';
+    setPlace(which, it.lat, it.lon, it.name.split(',').slice(0, 2).join(','));
+    map.setView([it.lat, it.lon], Math.max(map.getZoom(), 9));
+  }
+}
+$('#swap').onclick = () => {
+  [state.from, state.to] = [state.to, state.from];
+  [$('#from').value, $('#to').value] = [$('#to').value, $('#from').value];
+  drawMarkers();
+};
+document.querySelectorAll('.pick').forEach(b => b.onclick = () => {
+  const on = state.picking !== b.dataset.for;
+  state.picking = on ? b.dataset.for : null;
+  document.querySelectorAll('.pick').forEach(x => x.classList.toggle('on', on && x === b));
+  map.getContainer().style.cursor = on ? 'crosshair' : '';
+});
+map.on('click', e => {
+  if (!state.picking) return;
+  setPlace(state.picking, e.latlng.lat, e.latlng.lng, `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`);
+  state.picking = null; map.getContainer().style.cursor = '';
+  document.querySelectorAll('.pick').forEach(x => x.classList.remove('on'));
+});
+const DEMOS = {
+  nf: [[-22.2819, -42.5311, 'Nova Friburgo, Rio de Janeiro'], [-22.5112, -43.1779, 'Petrópolis, Rio de Janeiro']],
+  uk: [[30.3165, 78.0322, 'Dehradun, Uttarakhand'], [29.5971, 79.6591, 'Almora, Uttarakhand']],
+};
+document.addEventListener('click', e => {
+  const d = e.target.closest('[data-demo]'); if (!d) return;
+  const [a, b] = DEMOS[d.dataset.demo];
+  setPlace('from', ...a); setPlace('to', ...b); $('#go').click();
+});
+
+// ---------- planning
+const STEPS = ['Finding roads', 'Reading the hills and soil', 'Checking the weather', 'Scoring landslide risk', 'Picking the best road'];
+let stepTimer;
+function showSteps() {
+  let k = 0;
+  const draw = () => $('#out').innerHTML = `<div class="steps">${STEPS.map((s, i) =>
+    `<div class="${i < k ? 'done' : i === k ? 'now' : ''}"><span></span>${s}</div>`).join('')}</div>`;
+  draw(); clearInterval(stepTimer);
+  stepTimer = setInterval(() => { if (k < STEPS.length - 1) { k++; draw(); } }, 2600);
+}
+function placeValue(which) {
+  const s = state[which];
+  return s ? [s.lat, s.lon] : $('#' + which).value.trim();
+}
+$('#go').onclick = async () => {
+  const origin = placeValue('from'), destination = placeValue('to');
+  if (!origin || !destination) return showError('Add where you start and where you are going.');
+  const body = { origin, destination, profile: state.mode, max_extra_pct: +$('#extra').value, priority: state.priority,
+                 provider: $('#prov').value, date: $('#when').value || undefined };
+  const custom = $('#rainCustom').value.trim();
+  if (custom) {
+    const v = custom.split(',').map(Number);
+    if (v.length !== 7 || v.some(x => isNaN(x) || x < 0)) return showError('Custom rainfall needs 7 non-negative numbers.');
+    body.rain_mm = v;
+  } else if (RAIN[state.rain]) body.rain_mm = RAIN[state.rain];
+  const btn = $('#go'); btn.disabled = true; btn.textContent = 'Checking every road…';
+  showSteps();
+  try {
+    const r = await fetch('/routes/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : (j.detail?.[0]?.msg || 'request failed'));
+    state.result = j;
+    if (!state.from) setPlace('from', j.origin.lat, j.origin.lon, $('#from').value || j.origin.name);
+    if (!state.to) setPlace('to', j.destination.lat, j.destination.lon, $('#to').value || j.destination.name);
+    render(j);
+  } catch (e) { showError(e.message); }
+  finally { clearInterval(stepTimer); btn.disabled = false; syncPriority(); }
+};
+function showError(msg) { $('#out').innerHTML = `<div class="err">${msg.replace(/</g, '&lt;')}</div>`; }
+
+const fmtMin = m => m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} min` : `${Math.round(m)} min`;
+const pct = p => `${Math.round(p * 100)}%`;
+function pickRecommended(j) {
+  const fast = j.routes.find(r => r.id === j.fastest_id);
+  const budget = fast.duration_min * (1 + +$('#extra').value / 100);
+  j.routes.forEach(r => r.within_time_budget = r.duration_min <= budget + 1e-9);
+  if (state.priority === 'fastest') return fast;
+  if (state.priority === 'safest') return j.routes.find(r => r.id === j.safest_id);
+  return j.routes.find(r => r.within_time_budget);
+}
+const BANDS = [[0.75, 'very high'], [0.55, 'high'], [0.35, 'moderate'], [0, 'low']];
+const word = p => BANDS.find(([t]) => p >= t)[1];
+const verdict = s => s >= 70 ? ['Safe', 'v-safe'] : s >= 50 ? ['Fairly safe', 'v-fair'] : s >= 35 ? ['Take care', 'v-care'] : ['Risky', 'v-risk'];
+const ALERT = { advisory: 'Wet slopes after recent rain. Drive with care.', watch: 'Heavy rain recently. Landslides possible, stay alert.',
+                warning: 'Very heavy rain. Landslides likely; avoid if you can.' };
+function render(j) {
+  const byId = Object.fromEntries(j.routes.map(r => [r.id, r]));
+  const rec = pickRecommended(j), fast = byId[j.fastest_id], safe = byId[j.safest_id];
+  j.recommended_id = rec.id;
+  const letter = id => LETTERS[j.routes.findIndex(r => r.id === id)];
+  const lessRisk = (a, b) => b.mean_risk ? Math.round(100 * (1 - a.mean_risk / b.mean_risk)) : 0;
+  let banner, extra = '', cls = '';
+  if (state.priority === 'fastest') {
+    cls = 'fast';
+    banner = `<b>Quickest: route ${letter(fast.id)}, ${fmtMin(fast.duration_min)}</b>${verdict(fast.safety_score)[0]} road · ${fast.distance_km.toFixed(0)} km`;
+    if (safe.id !== fast.id) extra = `<div class="warn">Route ${letter(safe.id)} is safer, with ${lessRisk(safe, fast)}% less landslide risk, for ${fmtMin(safe.duration_min - fast.duration_min)} more. <a href="#" data-prio="safest">Show it</a></div>`;
+  } else if (rec.id === fast.id) {
+    banner = `<b>Take route ${letter(rec.id)}, ${fmtMin(rec.duration_min)}</b>It's the quickest road and also the ${state.priority === 'safest' ? 'safest' : 'safest within your time'}.`;
+  } else {
+    banner = `<b>Take route ${letter(rec.id)}, ${fmtMin(rec.duration_min)}</b>${lessRisk(rec, fast)}% less landslide risk than the quickest road, for ${fmtMin(rec.extra_min_vs_fastest)} more. <a href="#" data-prio="fastest">Show quickest</a>`;
+  }
+  const order = state.priority === 'fastest' ? [...j.routes].sort((a, b) => a.duration_min - b.duration_min) : j.routes;
+  let html = `<div class="banner ${cls}">${banner}<div class="meta" title="Rain: ${j.data_sources.rain} · Terrain: ${j.data_sources.terrain}">${j.routes.length} roads compared · ${new Date(j.travel_date + 'T00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</div></div>${extra}`;
+  html += `<p class="howto">On the map, <span class="sw"></span> green parts are safer and red parts are riskier. Tap any road or card to compare.</p>`;
+  for (const w of j.warnings) html += `<div class="warn">${w}</div>`;
+  html += '<div class="cards">';
+  order.forEach((r, i) => {
+    const tags = [];
+    if (r.id === rec.id) tags.push('<span class="tag rec">Our pick</span>');
+    if (r.id === j.safest_id && r.id !== rec.id) tags.push('<span class="tag">Safest</span>');
+    if (r.is_fastest) tags.push('<span class="tag fast">Quickest</span>');
+    if (state.priority === 'balanced' && !r.within_time_budget) tags.push('<span class="tag">Longer than you wanted</span>');
+    const n = 48, seg = r.segments, strip = Array.from({ length: n }, (_, k) => {
+      const a = Math.floor(k * seg.length / n), b = Math.max(a + 1, Math.floor((k + 1) * seg.length / n));
+      return Math.max(...seg.slice(a, b).map(s => s.risk));
+    });
+    const dim = state.priority === 'balanced' && !r.within_time_budget;
+    const [vt, vc] = verdict(r.safety_score);
+    const facts = [`Mostly <b>${word(r.mean_risk)}</b> risk`];
+    facts.push(r.high_risk_km >= 0.5 ? `<b>${r.high_risk_km.toFixed(0)} km</b> on risky slopes${r.very_high_risk_km >= 0.5 ? `, ${r.very_high_risk_km.toFixed(0)} km of them very risky` : ''}` : 'No risky stretches');
+    if (r.rain_7d_max_mm != null) facts.push(`Rain in the past week: <b>${Math.round(r.rain_7d_max_mm)} mm</b>`);
+    html += `<div class="card ${dim ? 'out' : ''}" data-id="${r.id}" style="animation-delay:${i * 40}ms">
+      <div class="ct"><span class="letter" style="--c:${riskColor(1 - r.safety_score / 100)}">${letter(r.id)}</span>
+        <div><div class="main">${fmtMin(r.duration_min)} <small>· ${r.distance_km.toFixed(0)} km</small></div>
+          <div class="sub">${r.extra_min_vs_fastest > 0.5 ? fmtMin(r.extra_min_vs_fastest) + ' longer than quickest' : 'Quickest option'}</div></div>
+        <span class="verdict ${vc}" title="Safety score ${Math.round(r.safety_score)} out of 100">${vt}</span></div>
+      ${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}
+      <div class="strip" title="Risk along the road">${strip.map(p => `<i style="background:${riskColor(p)}"></i>`).join('')}</div>
+      <div class="ends"><span>Start</span><span>Destination</span></div>
+      <ul class="facts">${facts.map(f => `<li>${f}</li>`).join('')}</ul>
+      ${ALERT[r.nowcast] ? `<div class="alert ${r.nowcast}">${ALERT[r.nowcast]}</div>` : ''}
+    </div>`;
+  });
+  html += `</div><p class="disclaimer">This estimate compares roads using terrain, soil, land cover and rain. It helps you choose; it can't promise a road is safe. Always follow local warnings and road closures.</p>`;
+  $('#out').innerHTML = html;
+  $('.banner').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.querySelectorAll('.card').forEach(c => c.onclick = () => select(+c.dataset.id));
+  document.querySelectorAll('[data-prio]').forEach(a => a.onclick = e => { e.preventDefault(); document.querySelector(`#priority button[data-v="${a.dataset.prio}"]`).click(); });
+  select(rec.id, true);
+}
+
+function select(id, fit) {
+  const j = state.result; state.selected = id;
+  document.querySelectorAll('.card').forEach(c => c.classList.toggle('sel', +c.dataset.id === id));
+  routeLayer.clearLayers();
+  const letter = rid => LETTERS[j.routes.findIndex(r => r.id === rid)];
+  for (const r of j.routes) if (r.id !== id) {
+    const line = L.polyline(r.geometry.map(c => [c[1], c[0]]), { color: dark ? '#8d8376' : '#9c907f', weight: 5, opacity: .55 })
+      .on('click', () => select(r.id)).bindTooltip(`Route ${letter(r.id)} · ${fmtMin(r.duration_min)} · ${verdict(r.safety_score)[0]}`, { sticky: true })
+      .on('mouseover', () => line.setStyle({ opacity: .85, weight: 6 })).on('mouseout', () => line.setStyle({ opacity: .45, weight: 5 }));
+    line.addTo(routeLayer);
+  }
+  const r = j.routes.find(x => x.id === id);
+  const halo = L.polyline(r.geometry.map(c => [c[1], c[0]]), { color: dark ? '#000' : '#fff', weight: 11, opacity: .9 }).addTo(routeLayer);
+  for (const s of r.segments)
+    L.polyline([[s.from[1], s.from[0]], [s.to[1], s.to[0]]], { color: riskColor(s.risk), weight: 6, opacity: 1 })
+      .bindTooltip(`${word(s.risk)[0].toUpperCase() + word(s.risk).slice(1)} risk here`, { sticky: true }).addTo(routeLayer);
+  for (const h of r.hotspots)
+    L.circleMarker([h.latitude, h.longitude], { radius: 6, color: '#fff', weight: 2, fillColor: css('--vhigh'), fillOpacity: 1 })
+      .bindTooltip('Riskiest spot. Take extra care').addTo(routeLayer);
+  if (fit) map.fitBounds(halo.getBounds(), { paddingTopLeft: [40, 40], paddingBottomRight: [70, innerWidth < 860 ? 40 : 190] });
+  drawProfile(r, letter(id));
+}
+
+// ---------- elevation + risk profile
+const hav = (a, b) => { const R = 6371, t = x => x * Math.PI / 180;
+  const d = Math.sin(t(b[1] - a[1]) / 2) ** 2 + Math.cos(t(a[1])) * Math.cos(t(b[1])) * Math.sin(t(b[0] - a[0]) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(d)); };
+function pointAt(r, km) {
+  if (!r._cum) { r._cum = [0]; for (let i = 1; i < r.geometry.length; i++) r._cum.push(r._cum[i - 1] + hav(r.geometry[i - 1], r.geometry[i])); }
+  const c = r._cum, g = r.geometry; let i = c.findIndex(x => x >= km); if (i <= 0) return [g[0][1], g[0][0]];
+  const f = (km - c[i - 1]) / Math.max(c[i] - c[i - 1], 1e-9);
+  return [g[i - 1][1] + f * (g[i][1] - g[i - 1][1]), g[i - 1][0] + f * (g[i][0] - g[i - 1][0])];
+}
+function drawProfile(r, letter) {
+  const P = (r.profile || []).filter(p => p[1] != null);
+  const box = $('#profile');
+  if (P.length < 2 || innerWidth < 860) { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  const svg = $('#pSvg'), W = svg.clientWidth || 800, H = 110, pad = 4;
+  const maxD = P[P.length - 1][0], lo = Math.min(...P.map(p => p[1])), hi = Math.max(...P.map(p => p[1]));
+  const x = d => pad + (W - 2 * pad) * d / maxD, y = e => H - 16 - (H - 26) * (e - lo) / Math.max(hi - lo, 1);
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const stops = P.map(p => `<stop offset="${(100 * p[0] / maxD).toFixed(2)}%" stop-color="${riskColor(p[2])}"/>`).join('');
+  const line = P.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join('');
+  svg.innerHTML = `<defs><linearGradient id="rg" x1="0" x2="1">${stops}</linearGradient></defs>
+    <path d="${line} L${x(maxD)},${H - 16} L${x(0)},${H - 16} Z" fill="url(#rg)" opacity=".28"/>
+    <path d="${line}" fill="none" stroke="url(#rg)" stroke-width="2.5"/>
+    <text x="${pad}" y="${H - 3}" font-size="10" fill="${css('--muted')}">0 km</text>
+    <text x="${W - pad}" y="${H - 3}" font-size="10" text-anchor="end" fill="${css('--muted')}">${maxD.toFixed(0)} km</text>
+    <line id="pCursor" x1="0" x2="0" y1="4" y2="${H - 16}" stroke="${css('--text')}" stroke-width="1" opacity="0"/>`;
+  $('#pTitle').textContent = `Route ${letter}: hills along the way`;
+  $('#pSub').textContent = `from ${Math.round(lo)} m to ${Math.round(hi)} m high · hover to explore`;
+  const tip = $('#pTip'), cur = svg.querySelector('#pCursor');
+  svg.onmousemove = e => {
+    const rect = svg.getBoundingClientRect(), d = Math.max(0, Math.min(maxD, (e.clientX - rect.left) / rect.width * maxD));
+    const p = P.reduce((a, b) => Math.abs(b[0] - d) < Math.abs(a[0] - d) ? b : a);
+    const px = x(p[0]) / W * rect.width;
+    cur.setAttribute('x1', x(p[0])); cur.setAttribute('x2', x(p[0])); cur.setAttribute('opacity', .6);
+    tip.style.display = 'block'; tip.style.left = px + 'px'; tip.style.top = (y(p[1]) / H * rect.height) + 'px';
+    tip.textContent = `${p[0].toFixed(0)} km in · ${p[1]} m high · ${word(p[2])} risk`;
+    hoverLayer.clearLayers();
+    L.circleMarker(pointAt(r, p[0]), { radius: 7, color: '#fff', weight: 3, fillColor: riskColor(p[2]), fillOpacity: 1 }).addTo(hoverLayer);
+  };
+  svg.onmouseleave = () => { tip.style.display = 'none'; cur.setAttribute('opacity', 0); hoverLayer.clearLayers(); };
+}
+$('#pClose').onclick = () => $('#profile').style.display = 'none';
+$('#gpx').onclick = () => {
+  const j = state.result; if (!j) return;
+  const r = j.routes.find(x => x.id === state.selected);
+  const pts = r.geometry.map(c => `<trkpt lat="${c[1]}" lon="${c[0]}"/>`).join('');
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Landslide Safe Route" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${j.origin.name.split(',')[0]} to ${j.destination.name.split(',')[0]} (safety ${Math.round(r.safety_score)}/100)</name><trkseg>${pts}</trkseg></trk></gpx>`;
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([gpx], { type: 'application/gpx+xml' })), download: 'safe-route.gpx' });
+  a.click(); URL.revokeObjectURL(a.href);
+};
+addEventListener('resize', () => { if (state.result && state.selected != null) { const j = state.result; drawProfile(j.routes.find(r => r.id === state.selected), LETTERS[j.routes.findIndex(r => r.id === state.selected)]); } });
+
+syncPriority();
+syncRain();
+</script>
+</body>
+</html>
