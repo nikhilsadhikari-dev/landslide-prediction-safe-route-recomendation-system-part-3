@@ -138,13 +138,17 @@
   /* ------------------------------------------------ map side */
   main { flex:1; position:relative; height:100vh; display:flex; flex-direction:column; }
   #map { flex:1; }
-  .profile { position:absolute; z-index:500; left:14px; right:60px; bottom:24px; background:color-mix(in srgb, var(--panel) 94%, transparent); backdrop-filter:blur(6px); border-radius:var(--r); box-shadow:var(--shadow); padding:11px 14px 8px; display:none; }
-  .profile .ph { display:flex; align-items:center; gap:10px; font-size:12.5px; }
-  .profile .ph b { font-size:13px; }
-  .profile .ph .sp { margin-left:auto; display:flex; gap:6px; }
+  .profile { position:absolute; z-index:500; left:14px; bottom:24px; width:min(460px, calc(100% - 74px)); background:color-mix(in srgb, var(--panel) 94%, transparent); backdrop-filter:blur(6px); border-radius:var(--r); box-shadow:var(--shadow); padding:7px 10px 5px; display:none; }
+  .profile .ph { display:flex; align-items:center; gap:8px; font-size:11px; }
+  .profile .ph b { font-size:12px; }
+  .profile .ph .sp { margin-left:auto; display:flex; gap:4px; }
+  .profile .ph b { white-space:nowrap; }
+  .profile #pSub { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .profile .btn-s { padding:2px 7px; font-size:11px; gap:4px; border-radius:7px; white-space:nowrap; }
+  .profile .btn-s svg { width:11px; height:11px; flex:none; }
   .btn-s { display:inline-flex; align-items:center; gap:5px; border:1px solid var(--line); background:var(--panel); color:var(--text); border-radius:9px; padding:5px 10px; font-size:12px; cursor:pointer; font-weight:600; }
   .btn-s:hover { border-color:var(--accent); color:var(--accent); }
-  .profile svg { width:100%; height:104px; display:block; margin-top:6px; }
+  .profile #pSvg { width:100%; height:64px; display:block; margin-top:4px; }
   .tip { position:absolute; pointer-events:none; background:var(--text); color:var(--panel); font-size:11.5px; padding:4px 8px; border-radius:7px; white-space:nowrap; transform:translate(-50%, -125%); display:none; }
   .leaflet-container { font:inherit; background:var(--soft2); }
   .leaflet-tile-pane { filter:saturate(.55) sepia(.16) brightness(1.02); }
@@ -538,20 +542,20 @@ function drawProfile(r, letter) {
   const box = $('#profile');
   if (P.length < 2 || innerWidth < 860) { box.style.display = 'none'; return; }
   box.style.display = 'block';
-  const svg = $('#pSvg'), W = svg.clientWidth || 800, H = 110, pad = 4;
+  const svg = $('#pSvg'), W = svg.clientWidth || 800, H = 64, pad = 4;
   const maxD = P[P.length - 1][0], lo = Math.min(...P.map(p => p[1])), hi = Math.max(...P.map(p => p[1]));
-  const x = d => pad + (W - 2 * pad) * d / maxD, y = e => H - 16 - (H - 26) * (e - lo) / Math.max(hi - lo, 1);
+  const x = d => pad + (W - 2 * pad) * d / maxD, y = e => H - 14 - (H - 20) * (e - lo) / Math.max(hi - lo, 1);
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const stops = P.map(p => `<stop offset="${(100 * p[0] / maxD).toFixed(2)}%" stop-color="${riskColor(p[2])}"/>`).join('');
   const line = P.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join('');
   svg.innerHTML = `<defs><linearGradient id="rg" x1="0" x2="1">${stops}</linearGradient></defs>
-    <path d="${line} L${x(maxD)},${H - 16} L${x(0)},${H - 16} Z" fill="url(#rg)" opacity=".28"/>
+    <path d="${line} L${x(maxD)},${H - 14} L${x(0)},${H - 14} Z" fill="url(#rg)" opacity=".28"/>
     <path d="${line}" fill="none" stroke="url(#rg)" stroke-width="2.5"/>
-    <text x="${pad}" y="${H - 3}" font-size="10" fill="${css('--muted')}">0 km</text>
-    <text x="${W - pad}" y="${H - 3}" font-size="10" text-anchor="end" fill="${css('--muted')}">${maxD.toFixed(0)} km</text>
-    <line id="pCursor" x1="0" x2="0" y1="4" y2="${H - 16}" stroke="${css('--text')}" stroke-width="1" opacity="0"/>`;
-  $('#pTitle').textContent = `Route ${letter}: hills along the way`;
-  $('#pSub').textContent = `from ${Math.round(lo)} m to ${Math.round(hi)} m high · hover to explore`;
+    <text x="${pad}" y="${H - 3}" font-size="9" fill="${css('--muted')}">0 km</text>
+    <text x="${W - pad}" y="${H - 3}" font-size="9" text-anchor="end" fill="${css('--muted')}">${maxD.toFixed(0)} km</text>
+    <line id="pCursor" x1="0" x2="0" y1="2" y2="${H - 14}" stroke="${css('--text')}" stroke-width="1" opacity="0"/>`;
+  $('#pTitle').textContent = `Route ${letter} hills`;
+  $('#pSub').textContent = `${Math.round(lo)}-${Math.round(hi)} m · hover`;
   const tip = $('#pTip'), cur = svg.querySelector('#pCursor');
   svg.onmousemove = e => {
     const rect = svg.getBoundingClientRect(), d = Math.max(0, Math.min(maxD, (e.clientX - rect.left) / rect.width * maxD));
